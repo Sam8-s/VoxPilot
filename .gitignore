@@ -1,0 +1,23 @@
+# Virtual environment
+.venv/
+venv/
+env/
+
+# Secrets & local config
+.env
+
+# Python cache
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# VoxPilot generated files & archives
+screenshots/
+*.zip
+*.7z
+
+# Editor / OS clutter
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
