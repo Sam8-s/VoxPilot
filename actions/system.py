@@ -20,8 +20,8 @@ def screenshot() -> str:
     return ""
 
 
-def describe_screen() -> str:
-    return vision.describe_screen()
+def describe_screen(question: str = None) -> str:
+    return vision.describe_screen(question)
 
 
 def wait(seconds: float) -> str:

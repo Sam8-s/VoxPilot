@@ -10,7 +10,7 @@ import pyautogui
 
 import config
 from actions import dispatcher
-from core import brain, listener, speaker
+from core import agent, brain, listener, rules, speaker
 
 pyautogui.FAILSAFE = True   # mouse into a corner = emergency stop
 pyautogui.PAUSE = 0.25
@@ -56,13 +56,24 @@ def main():
         if command.lower().strip(" .!") in {"exit", "quit", "goodbye", "stop voxpilot"}:
             break
 
+        if rules.match_local(command) is None:  # anything non-trivial: agent loop
+            try:
+                steps, outcome = agent.run(command, confirm, speaker.speak)
+            except pyautogui.FailSafeException:
+                steps, outcome = [], "emergency stop"
+                speaker.speak("Emergency stop.")
+            brain.record(command, {"actions": steps}, outcome)
+            continue    
+        
         plan = brain.plan(command)
         if plan.get("say"):
             speaker.speak(plan["say"])
         try:
-            dispatcher.run(plan, confirm, speaker.speak)
+            outcome = dispatcher.run(plan, confirm, speaker.speak)
         except pyautogui.FailSafeException:
+            outcome = "emergency stop"
             speaker.speak("Emergency stop.")
+        brain.record(command, plan, outcome)
     speaker.speak("Goodbye.")
 
 

@@ -17,9 +17,11 @@ Convert the user's spoken command into JSON only, with this exact shape:
 {"actions": [ ... ], "say": "short spoken confirmation"}
 
 Allowed actions (use nothing else):
+{"type": "close_app", "name": "notepad"}   (ALWAYS use this to close a named app; "window" close is only for "this window")
 {"type": "open_app", "name": "chrome"}
 {"type": "open_url", "url": "https://..."}
 {"type": "search", "query": "..."}
+(open_url and search also accept "browser": "chrome" | "edge" | "firefox")
 {"type": "type_text", "text": "..."}
 {"type": "hotkey", "keys": ["ctrl", "t"]}
 {"type": "press", "key": "enter"}
@@ -32,13 +34,16 @@ Allowed actions (use nothing else):
 {"type": "click_target", "target": "the Sign In button"}   (finds and clicks a visible UI element on screen)
 
 Rules:
+- Speech recognition makes mistakes: "nodepad" or "node bar" means notepad, "right this" often means "write this".
+- open_app "name" is only the application name. For a new file or tab in Notepad: open_app notepad, wait, hotkey ctrl+n.
 - Actions run in order. After opening an app or page, add a wait of 2 to 3 seconds before typing or pressing keys.
 - Key names are lowercase pyautogui names: ctrl, shift, alt, win, enter, tab, esc, up, down, left, right, f5, etc.
 - Keep "say" under 12 words.
 - If the request is unclear, impossible with these actions, or unsafe, return an empty actions list and put a short question or explanation in "say".
 Output the JSON object and nothing else.
 - If the user asks to open YouTube and search for something in one command, do NOT open youtube.com and then search separately. Instead, use a single open_url: "https://www.youtube.com/results?search_query=<url-encoded query>".
-- If YouTube was JUST opened in the recent conversation and the user says "search for X" (without naming another site), search inside the current YouTube tab by pressing "/", then type_text X, then press "enter" — do NOT use the Google "search" action."""
+- If YouTube was JUST opened in the recent conversation and the user says "search for X" (without naming another site), search inside the current YouTube tab by pressing "/", then type_text X, then press "enter" — do NOT use the Google "search" action.
+- To open an installed app (calculator, notepad, settings...) use open_app. Never search the web for it."""
 
 _history = deque(maxlen=6)  # stores (user_command, assistant_reply_or_actions)
 
@@ -89,6 +94,8 @@ def plan(command: str) -> dict:
         print(f"  [model error: {e}]")
         return {"actions": [], "say": "I couldn't reach the model."}
 
-def _record(command: str, plan_dict: dict):
-    summary = plan_dict.get("say") or ", ".join(a.get("type", "") for a in plan_dict.get("actions", []))
+def record(command: str, plan_dict: dict, outcome: str):
+    """Remember what was asked, planned and what actually happened."""
+    summary = (f"said {plan_dict.get('say', '')!r}; planned "
+               f"{json.dumps(plan_dict.get('actions', []))[:400]}; result: {outcome}")
     _history.append((command, summary))

@@ -70,5 +70,6 @@ def transcribe(audio: np.ndarray) -> str:
     # Skip clips that are too short or basically silent (avoids hallucinated text)
     if len(audio) < config.SAMPLE_RATE * 0.4 or float(np.sqrt(np.mean(audio ** 2))) < 0.003:
         return ""
-    segments, _ = _whisper().transcribe(audio.astype("float32"), language="en", vad_filter=True)
+    segments, _ = _whisper().transcribe(audio.astype("float32"), language="en", vad_filter=True,
+                                      initial_prompt="Open Notepad, write, new tab, close window, Chrome, YouTube.")
     return " ".join(s.text.strip() for s in segments).strip()

@@ -5,6 +5,7 @@ Pure Python on purpose so it can be unit-tested without a mic or a screen.
 """
 import re
 import urllib.parse  # add at the top of core/rules.py
+from core import safety
 
 SITES = {
     "youtube": "https://www.youtube.com",
@@ -34,9 +35,22 @@ def _split_browser(t: str):
         return t, None
     return t[: m.start()].strip(), BROWSERS[m.group(1)]
 
+_COMPOUND = re.compile(
+    r",|\bthen\b|\band (?:open|click|type|search|play|go|press|close|scroll)\b|"
+    r"search bar|\bin windows\b|\b(?:in|on) my (?:pc|computer|laptop)\b")
+KNOWN_APPS = {
+    "chrome", "google chrome", "edge", "microsoft edge", "firefox", "vs code", "vscode",
+    "visual studio code", "notepad", "calculator", "calc", "paint", "word", "excel",
+    "powerpoint", "file explorer", "explorer", "files", "settings", "terminal",
+    "command prompt", "cmd", "task manager", "spotify", "whatsapp", "snipping tool",
+}
+_REFERENCES = {"it", "that", "this", "there", "them"}
+
+
 def match_local(text: str):
     """Return a plan dict {"actions": [...], "say": "..."} or None if not a simple command."""
     t = _WAKE.sub("", text.strip()).lower().strip(" .,!?")
+    t = re.sub(r"\bnode ?(?:pad|bar)\b", "notepad", t)  # common mishearings
     if not t:
         return _plan([], "Yes, I'm listening.")
 
@@ -63,6 +77,11 @@ def match_local(text: str):
     if re.fullmatch(r"(mute|unmute|mute (the )?volume|toggle mute)", t):
         return _plan([{"type": "volume", "direction": "mute"}], "")
 
+    m = re.fullmatch(r"(?:(?:can|could) you |please )*(?:close|quit|exit) (?:the |this |that )?(.+?)"
+                     r"(?: app| application| window)?(?: right now| now| please)*", t)
+    if m and m.group(1) in safety.CLOSABLE:
+        return _plan([{"type": "close_app", "name": m.group(1)}], "")
+
     # --- window management
     if re.fullmatch(r"snap (this |the )?(window )?(to the )?left", t):
         return _plan([{"type": "window", "op": "snap_left"}], "")
@@ -77,30 +96,42 @@ def match_local(text: str):
     if re.fullmatch(r"close( this| the)?( window)?", t):
         return _plan([{"type": "window", "op": "close"}], "Closing the window.")
 
-    # --- search (multi-step phrases go to the LLM)
-    m = re.fullmatch(r"(?:search|google)(?: for)? (.+)", t)
-    if m and " then " not in t:
-        q = m.group(1).strip()
-        return _plan([{"type": "search", "query": q}], f"Searching for {q}.")
+    m = re.fullmatch(r"(?:(?:can|could) you |please )*(?:open|launch|start) (?:the |my )?(.+?)"
+                     r"(?: app| application)?(?: please| now)*", t)
+    if m and m.group(1) in KNOWN_APPS:  # installed app: never search the web for it
+        return _plan([{"type": "open_app", "name": m.group(1)}], f"Opening {m.group(1)}.")
 
-    # --- open app / site (multi-step phrases go to the LLM)
-    m = re.fullmatch(r"(?:please )?(?:open|launch|start) (.+)", t)
-    if m and " and " not in t and " then " not in t:
-        target = m.group(1).strip()
-        if target in SITES:
-            return _plan([{"type": "open_url", "url": SITES[target]}], f"Opening {target}.")
-        return _plan([{"type": "open_app", "name": target}], f"Opening {target}.")
-
-    # --- YouTube search (opens YouTube results directly in 1 tab)
     t_nb, browser = _split_browser(t)
-    m = re.fullmatch(r"(?:search|find|play)(?: for)? (.+?) (?:on|in) youtube", t_nb)
-    if not m:
-        m = re.fullmatch(r"(?:open )?youtube and (?:search|find|play)(?: for)? (.+)", t_nb)
-    if m:
+
+    def web(action, say):
+        if browser:
+            action["browser"] = browser
+        return _plan([action], say)
+
+    # --- YouTube search (must come before the general search rule)
+    m = (re.fullmatch(r"(?:search|find|play)(?: for)? (.+?) (?:on|in) youtube", t_nb)
+         or re.fullmatch(r"(?:open )?youtube and (?:search|find|play)(?: for)? (.+)", t_nb))
+    if m and not _COMPOUND.search(m.group(1)):
         q = m.group(1).strip()
         url = "https://www.youtube.com/results?search_query=" + urllib.parse.quote(q)
-        act = {"type": "open_url", "url": url}
-        if browser:
-            act["browser"] = browser
-        return _plan([act], f"Searching YouTube for {q}.")
+        return web({"type": "open_url", "url": url}, f"Searching YouTube for {q}.")
+
+    # --- search (multi-step phrases go to the LLM)
+    m = re.fullmatch(r"(?:search|google)(?: for)? (.+)", t_nb)
+    if m and not _COMPOUND.search(t_nb):
+        q = m.group(1).strip()
+        if q in _REFERENCES:
+            return None
+        return web({"type": "search", "query": q}, f"Searching for {q}.")
+
+    # --- open app / site (multi-step phrases go to the LLM)
+    m = re.fullmatch(r"(?:please )?(?:open|launch|start) (.+)", t_nb)
+    if m and " and " not in t_nb and not _COMPOUND.search(t_nb):
+        target = m.group(1).strip()
+        if target in SITES:
+            return web({"type": "open_url", "url": SITES[target]}, f"Opening {target}.")
+        if browser or target not in KNOWN_APPS:
+            return None  # a sentence, not an app name: let the model interpret it
+        return _plan([{"type": "open_app", "name": target}], f"Opening {target}.")
+
     return None

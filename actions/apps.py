@@ -1,4 +1,5 @@
 """Launching apps and pages on Windows."""
+import os
 import subprocess
 import urllib.parse
 import webbrowser
@@ -39,15 +40,16 @@ def open_app(name: str) -> str:
     target = ALIASES.get(name.lower().strip(), name.strip())
     before = set(gw.getAllTitles())
     subprocess.Popen(f'start "" "{target}"', shell=True)
-    _wait_for_new_window(before, timeout=5.0)
+    return "" if _wait_for_new_window(before, timeout=5.0) else False
+
+
+def open_url(url: str, browser: str = None) -> str:
+    if browser:  # no shell involved, so the URL can't inject commands
+        os.startfile(ALIASES[browser], arguments=url)
+    else:
+        webbrowser.open(url)
     return ""
 
 
-def open_url(url: str) -> str:
-    webbrowser.open(url)
-    return ""
-
-
-def search(query: str) -> str:
-    webbrowser.open("https://www.google.com/search?q=" + urllib.parse.quote(query))
-    return ""
+def search(query: str, browser: str = None) -> str:
+    return open_url("https://www.google.com/search?q=" + urllib.parse.quote(query), browser)

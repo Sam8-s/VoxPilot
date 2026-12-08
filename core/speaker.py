@@ -24,6 +24,10 @@ def stop():
         _proc.join(timeout=0.2)
     _proc = None
 
+def wait(timeout: float = 10.0):
+    """Block until the current sentence has been spoken."""
+    if _proc is not None:
+        _proc.join(timeout)
 
 def speak(text: str):
     global _proc

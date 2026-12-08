@@ -29,7 +29,7 @@ def scroll(amount: int) -> str:
 def click_target(target: str) -> str:
     coords = vision.find_element(target)
     if not coords:
-        return f"I couldn't find {target} on the screen."
+        raise RuntimeError(f"couldn't find {target} on the screen")
     sw, sh = pyautogui.size()
     px = int((coords[0] / 1000.0) * sw)
     py = int((coords[1] / 1000.0) * sh)

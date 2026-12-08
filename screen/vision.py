@@ -14,8 +14,9 @@ LOCATE_PROMPT = (
     '{{"found": true, "x": 500, "y": 300}} or {{"found": false}}.'
 )
 
-def describe_screen() -> str:
-    return llm.describe_image(PROMPT, capture.to_jpeg_bytes(capture.grab()))
+def describe_screen(question: str = None) -> str:
+    prompt = f"Answer briefly, for reading aloud: {question}" if question else PROMPT
+    return llm.describe_image(prompt, capture.to_jpeg_bytes(capture.grab()))
 
 def find_element(target: str):
     raw = llm.describe_image(LOCATE_PROMPT.format(target=target), capture.to_jpeg_bytes(capture.grab()))

@@ -14,8 +14,31 @@ RISKY_HOTKEYS = {
     ("ctrl", "alt", "delete"),
     ("win", "l"),
 }
+RISKY_HOTKEYS |= {("win", "r"), ("win", "x"), ("shift", "delete")}
+SUBMIT_KEYS = {"enter", "return", "delete", "del"}
+RISKY_CLICK_RE = re.compile(
+    r"\b(send|delete|remove|buy|pay|purchase|order|submit|post|publish|confirm|"
+    r"uninstall|format|discard|yes|ok|sign ?out|log ?out|shut ?down|restart)\b", re.I)
+BROWSERS = {"chrome", "edge", "firefox"}
+# spoken name -> process that owns the app's windows
+CLOSABLE = {
+    "notepad": "notepad.exe", "chrome": "chrome.exe", "google chrome": "chrome.exe",
+    "edge": "msedge.exe", "microsoft edge": "msedge.exe", "firefox": "firefox.exe",
+    "vs code": "code.exe", "vscode": "code.exe", "visual studio code": "code.exe",
+    "paint": "mspaint.exe", "word": "winword.exe", "excel": "excel.exe",
+    "powerpoint": "powerpnt.exe", "spotify": "spotify.exe",
+    "calculator": "title:Calculator", "calc": "title:Calculator",
+    "settings": "title:Settings",
+}
 VOLUME_DIRS = {"up", "down", "mute"}
 WINDOW_OPS = {"snap_left", "snap_right", "maximize", "minimize", "switch", "close"}
+
+
+def _with_browser(clean, action):
+    b = action.get("browser")
+    if isinstance(b, str) and b in BROWSERS:
+        clean["browser"] = b
+    return clean
 
 
 def validate(action):
@@ -30,18 +53,25 @@ def validate(action):
             return False, "bad app name"
         return True, {"type": t, "name": name.strip()}
 
+    if t == "close_app":
+        name = str(action.get("name", "")).lower().strip()
+        if name not in CLOSABLE:
+            return False, "can't close that app by name"
+        return True, {"type": t, "name": name}
+
     if t == "open_url":
         url = action.get("url")
         p = urlparse(url) if isinstance(url, str) else None
         if not p or p.scheme not in ("http", "https") or not p.netloc:
             return False, "bad url"
-        return True, {"type": t, "url": url}
+        url = url.replace(" ", "%20").replace('"', "%22")
+        return True, _with_browser({"type": t, "url": url}, action)
 
     if t == "search":
         q = action.get("query")
         if not isinstance(q, str) or not (1 <= len(q.strip()) <= 200):
             return False, "bad query"
-        return True, {"type": t, "query": q.strip()}
+        return True, _with_browser({"type": t, "query": q.strip()}, action)
 
     if t == "type_text":
         s = action.get("text")
@@ -83,7 +113,13 @@ def validate(action):
             return False, "bad window op"
         return True, {"type": t, "op": op}
 
-    if t in ("screenshot", "describe_screen"):
+    if t == "screenshot":
+        return True, {"type": t}
+
+    if t == "describe_screen":
+        q = action.get("question")
+        if isinstance(q, str) and q.strip():
+            return True, {"type": t, "question": q.strip()[:200]}
         return True, {"type": t}
 
     if t == "wait":
@@ -104,8 +140,18 @@ def validate(action):
 
 def risk_reason(action):
     """Return a short spoken warning if the action needs confirmation, else None."""
-    if action["type"] == "hotkey" and tuple(action["keys"]) in RISKY_HOTKEYS:
+    if action["type"] == "hotkey" and (
+        set(action["keys"]) in [set(k) for k in RISKY_HOTKEYS] or SUBMIT_KEYS & set(action["keys"])
+    ):
         return f"This will press {' plus '.join(action['keys'])}."
     if action["type"] == "window" and action["op"] == "close":
         return "This will close the current window. Unsaved work may be lost."
+    if action["type"] == "press" and action["key"] in SUBMIT_KEYS:
+        return f"This will press {action['key']}."
+    if action["type"] == "type_text" and ("\n" in action["text"] or "\r" in action["text"]):
+        return "This will type text containing Enter, which may send or run it."
+    if action["type"] == "click_target" and RISKY_CLICK_RE.search(action["target"]):
+        return f"This will click {action['target']}."
+    if action["type"] == "close_app":
+        return f"This will close all {action['name']} windows."
     return None
